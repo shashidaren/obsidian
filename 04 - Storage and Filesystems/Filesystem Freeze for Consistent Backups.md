@@ -2,79 +2,80 @@
 
 ## Concept
 
-`fsfreeze` (or the equivalent ioctl used by LVM, ZFS, and some backup agents) suspends writes to a filesystem so that a snapshot or block-level copy sees a consistent image. The freeze is held only for the duration of the snapshot creation; applications must tolerate a short stall.
+A filesystem freeze (`fsfreeze`, `xfs_freeze`, or the `FIFREEZE` ioctl) suspends new writes and flushes dirty data so that a snapshot or block-level copy sees a consistent image. It is the userspace side of what LVM, ZFS, and storage arrays do when they take a crash-consistent snapshot.
+
+Freeze does not make the filesystem quiescent from the application’s point of view; it only stops the filesystem from accepting new writes until thaw.
 
 ## Why it matters
 
-- Crash-consistent snapshots are not application-consistent. Databases can have torn pages or uncommitted WAL if you snapshot without a freeze or a database-level quiesce.
-- Holding a freeze too long (slow snapshot, hung backup agent) stalls every writer and can trigger application timeouts or watchdog kills.
-- Some filesystems and workloads (heavy writers, NFS clients) behave poorly under prolonged freeze.
-- Cloud volume snapshots are often crash-consistent unless the guest explicitly freezes first.
+- A snapshot taken while the application is mid-write can contain torn pages or a half-written journal. Freeze + application flush (or database backup mode) is how you get a recoverable image.
+- A freeze that is never thawed freezes the filesystem forever. Processes block in D state, the host looks hung, and the only recovery is thaw or reboot.
+- Freeze is not a substitute for application-level consistency. A database still needs its own backup mode or crash recovery to be usable.
+- Nested freezes (filesystem freeze + LVM snapshot + array snapshot) can deadlock if the order is wrong.
 
 ## Mental Model
 
 ```
-fsfreeze --freeze /mount
-    → new writes block in the page cache / journal
-    → create snapshot (LVM, ZFS, cloud API, etc.)
-fsfreeze --unfreeze /mount
-    → blocked writes proceed
-
-Quiesce order for a database:
-  1. database checkpoint / FLUSH TABLES WITH READ LOCK / etc.
-  2. fsfreeze (or let the snapshot tool do it)
-  3. snapshot
-  4. unfreeze
-  5. release database lock
+application flush / backup mode
+    → fsfreeze -f /mount          (or xfs_freeze -f)
+        → kernel flushes and blocks new writes
+            → take snapshot / dd / array snap
+        → fsfreeze -u /mount          (thaw)
+    → application resumes
 ```
 
-The freeze is per-filesystem. A database that spans multiple mounts needs every mount frozen or a higher-level quiesce.
+The freeze is per-mount. Freezing `/` freezes the root filesystem and everything that writes to it. Prefer freezing the data mount that actually needs consistency.
 
 ## Key Commands
 
 ```bash
-# Freeze / unfreeze (requires util-linux)
-fsfreeze --freeze /var/lib/pgsql
+# Freeze and thaw (generic)
+fsfreeze -f /data
 # ... take snapshot ...
-fsfreeze --unfreeze /var/lib/pgsql
+fsfreeze -u /data
 
-# Check if frozen (some kernels)
-cat /sys/fs/<fstype>/<dev>/frozen 2>/dev/null || echo "no sysfs"
+# XFS-specific (same ioctl)
+xfs_freeze -f /data
+xfs_freeze -u /data
 
-# LVM snapshot (freezes under the hood on many setups)
-lvcreate -L 10G -s -n backup /dev/vg/data
+# Check if frozen (processes in D state writing to that fs)
+ps aux | awk '$8 ~ /D/ {print}'
+cat /proc/fs/xfs/stat   # or look for freeze count in sysfs on some kernels
 
-# ZFS
-zfs snapshot tank/data@backup
+# LVM snapshot after freeze
+lvcreate -L 10G -s -n data-snap /dev/vg/data
 ```
+
+Always thaw in a `trap` or `finally` block. A script that freezes and then exits on error leaves the filesystem frozen.
 
 ## Common Failure Modes & Symptoms
 
 | Symptom | Likely cause | First checks |
 |---------|--------------|--------------|
-| Applications hang during backup | Freeze held too long | backup agent logs, `ps` D-state |
-| Database corruption after restore | No quiesce, only crash-consistent snap | backup method, WAL/redo |
-| fsfreeze fails “Device or resource busy” | Open files, NFS, or already frozen | `lsof`, `fuser`, nested mounts |
-| Snapshot succeeds but restore fails | Freeze on wrong mount | confirm mount points vs data dirs |
-| Cloud snap “consistent” but app broken | Guest never froze | cloud-init or agent freeze hook |
+| Entire mount hangs, processes in D | Freeze without thaw | `fsfreeze -u` or `xfs_freeze -u` on the mount |
+| Snapshot contains torn data | No freeze, or application not flushed | backup mode, freeze order |
+| Freeze fails with “Device or resource busy” | Open files that cannot be flushed, or nested freeze | `lsof +f -- /mount`, existing freeze count |
+| Root filesystem frozen by accident | Script targeted `/` | thaw immediately; fix the path |
+| Thaw appears to succeed but writes still block | Another freeze holder (array agent, backup software) | `lsof`, vendor tools, reboot as last resort |
 
 ## Investigation Tips
 
-- Time the freeze window. If snapshot creation takes more than a few seconds, investigate storage latency before blaming the application.
-- For databases, prefer the database’s own backup tool (pg_basebackup, xtrabackup, RMAN) or an explicit quiesce over a raw fsfreeze when possible.
-- After a hung freeze, `fsfreeze --unfreeze` from another session (or a reboot) is the recovery path. Do not kill -9 random processes while frozen.
-- Test restore regularly. A snapshot that was taken while frozen is only useful if you have proven you can mount and recover from it.
+- Before any freeze, confirm the mount point with `findmnt`. Freezing the wrong filesystem (or `/`) is an outage.
+- Put the thaw in a trap: `trap 'fsfreeze -u /data' EXIT`. A failed snapshot must still thaw.
+- For databases, use the vendor’s backup mode or `pg_start_backup` / equivalent in addition to the filesystem freeze. Freeze alone is not enough for crash-consistent recovery of every engine.
+- Nested snapshots: freeze the filesystem, then take the LVM or array snapshot, then thaw. Do not freeze while an array snapshot is already in progress on the same volume.
+- After thaw, verify with a write and a `sync`. If processes remain in D state, another holder still has the freeze.
 
 ## Related Notes
 
-- [[Backup Strategy]]
-- [[LVM Deep Dive]]
-- [[ZFS Operations]]
-- [[Database Backup and Restore]]
 - [[Thin Provisioning and Snapshots]]
+- [[LVM Deep Dive]]
+- [[Backup Strategy]]
+- [[XFS Operations]]
+- [[Write Barriers and Ordered Data]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
 
-- A nightly LVM snapshot job started taking 40 seconds because the underlying storage was overloaded. PostgreSQL clients began seeing lock timeouts. We moved the snapshot to a quieter window and added a timeout that aborts the freeze if the snapshot does not complete in 10 seconds.
-- Restoring a “consistent” cloud volume snapshot of a MySQL data directory produced a server that needed crash recovery every time. Adding an explicit `FLUSH TABLES WITH READ LOCK` + fsfreeze (or switching to xtrabackup) eliminated the recovery step.
+- A backup script froze `/var` and then hit an error before the thaw. The host stopped writing logs and eventually filled the journal with blocked tasks. Adding a trap and never freezing a system mount fixed the class of incident.
+- An array-level snapshot taken without a filesystem freeze produced a PostgreSQL data directory that required crash recovery and still lost the last few transactions. Freeze plus `pg_start_backup` made the next restore clean.

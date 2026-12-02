@@ -2,74 +2,87 @@
 
 ## Concept
 
-SSH multiplexing lets multiple sessions share a single TCP connection and authentication via a control socket (`ControlMaster` / `ControlPath` / `ControlPersist`). Subsequent `ssh`, `scp`, or `rsync` commands to the same host reuse the master connection, avoiding repeated handshakes and key prompts.
+SSH multiplexing (`ControlMaster`, `ControlPath`, `ControlPersist`) lets multiple SSH sessions share a single TCP connection and authentication. The first connection becomes the master; later `ssh`, `scp`, and `sftp` to the same host reuse it and skip the handshake.
+
+It is a client-side feature. The server only sees one connection.
 
 ## Why it matters
 
-- Automation that opens dozens of SSH sessions per minute (deploy scripts, monitoring, parallel rsync) can hit `MaxStartups` or simply waste time on handshakes.
-- A long-lived ControlMaster reduces load on both client and server and makes jump-host hops feel instant.
-- A stale control socket after a network blip produces “Control socket connect failed” errors that look like SSH is broken.
-- Multiplexing changes the failure domain: one dead master takes every multiplexed session with it.
+- Automation that opens dozens of SSH sessions (Ansible, parallel scripts, git over SSH) spends most of its time on handshakes and PAM. Multiplexing removes that cost.
+- A stale control socket after a network blip produces “Control socket connect failed” and silent hangs until the socket is removed.
+- `ControlPersist` keeps the master alive after the first session exits. That is convenient and also how a forgotten master keeps a tunnel open.
+- Jump hosts and `ProxyJump` interact with the control path; a shared socket across different jump paths can send traffic to the wrong place.
 
 ## Mental Model
 
 ```
-First ssh -o ControlMaster=auto -o ControlPath=... -o ControlPersist=10m host
-    → creates control socket, authenticates once
-Subsequent ssh/scp/rsync to same host
-    → connect to socket, reuse channel
-ControlPersist keeps master alive after last client exits
+first ssh host
+    → creates ControlPath socket (e.g. ~/.ssh/cm-%r@%h:%p)
+    → authenticates, becomes master
+
+later ssh/scp/rsync to same host
+    → connects to the socket
+    → multiplexed over the existing TCP connection
+    → no new auth
+
+ControlPersist 10m   → master stays up 10 minutes after the last session closes
 ```
 
-The socket is a Unix domain socket; permissions and path matter. `ssh -O check/exit/stop` manages the master.
+The socket is a filesystem object. Permissions and path matter. A world-readable control socket is a local privilege escalation.
 
 ## Key Commands
 
 ```bash
-# Typical client config snippet
-# Host *
-#   ControlMaster auto
-#   ControlPath ~/.ssh/cm-%r@%h:%p
-#   ControlPersist 10m
+# Client config (typically ~/.ssh/config)
+Host *
+  ControlMaster auto
+  ControlPath ~/.ssh/cm-%r@%h:%p
+  ControlPersist 10m
 
-# Check / stop a master
+# Check existing masters
 ssh -O check user@host
-ssh -O exit user@host
-ssh -O stop user@host
+ls -l ~/.ssh/cm-*
 
 # Force a new connection (ignore existing master)
-ssh -o ControlMaster=no -o ControlPath=none user@host
+ssh -o ControlMaster=no user@host
 
-# See the socket
-ls -l ~/.ssh/cm-*
+# Stop a master
+ssh -O exit user@host
+
+# Or just remove the socket if the master is dead
+rm ~/.ssh/cm-user@host:22
 ```
+
+`%r %h %p` tokens keep sockets unique per user/host/port. Do not use a fixed path for multiple destinations.
 
 ## Common Failure Modes & Symptoms
 
 | Symptom | Likely cause | First checks |
 |---------|--------------|--------------|
-| “Control socket connect failed” | Stale socket after disconnect | `ssh -O exit`, rm socket |
-| Works once, then hangs | Master died, socket left behind | `ssh -O check`, `ps` for ssh |
-| Permission denied on socket | Wrong user or umask | `ls -l` ControlPath dir |
-| MaxStartups still hit | Multiplexing not actually used | `ss -tnp`, confirm one connection |
-| Automation flaky after laptop sleep | ControlPersist + network change | shorter Persist or explicit -O exit |
+| `Control socket connect failed` | Stale socket after network drop or master crash | `ls -l` the path, `ssh -O check`, remove socket |
+| Sessions hang on exit | ControlPersist master still holding the connection | `ssh -O exit` or wait for persist timeout |
+| Wrong host reached | ControlPath collision across ProxyJump or different ports | unique ControlPath, `ssh -v` |
+| Permission denied on socket | Directory or socket mode too open or too tight | `ls -ld ~/.ssh`, socket mode 600 |
+| Ansible slow even with multiplexing | ControlPersist not set, or per-host socket path wrong | ansible.cfg ssh_args, ControlPath tokens |
+| Master dies, all sessions die | Expected; they share the TCP connection | application retry logic |
 
 ## Investigation Tips
 
-- When a script suddenly cannot SSH, test with `ControlMaster=no` first. If that works, the control socket is the problem.
-- `ControlPersist` is convenient for interactive use and dangerous for short-lived CI jobs that expect a clean exit. Set it to `no` or a few seconds in automation.
-- The control socket directory must be writable only by the user. A world-writable `~/.ssh` breaks both authorized_keys and multiplexing.
-- On a jump host, multiplexing the first hop often gives more benefit than multiplexing the final hop.
+- `ssh -v` shows “Sharing connection to host” or “Control socket connect” when multiplexing is in use. Absence of that line means you are paying for a new handshake.
+- After any network interruption, check for stale sockets before you declare SSH broken. `ssh -O exit` or `rm` the socket is the usual fix.
+- Set `ControlPath` under a directory you own and that is mode 700. A predictable world-writable path is unsafe.
+- For automation, `ControlPersist` of a few minutes is usually enough. Longer values keep masters around after the job finishes; document them so the next person knows why `ss` still shows the connection.
+- `ProxyJump` and multiplexing work together, but the control socket is for the final host. Jump-host sockets are separate if you also multiplex the jump.
 
 ## Related Notes
 
 - [[SSH Hardening and Troubleshooting]]
 - [[SSH Tunnels and Jump Hosts]]
 - [[SSH Agent and Agent Forwarding]]
-- [[fail2ban Operations]]
+- [[Ansible for Linux Admins]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
 
-- A deployment job that opened 40 parallel SSH sessions started failing with “Too many authentication failures” after we enabled ControlMaster incorrectly (each parallel job created its own master). Switching to a single shared ControlPath and `ControlMaster=auto` dropped the connection count to one and eliminated the failures.
-- After a VPN reconnect, every multiplexed session reported “broken pipe”. `ssh -O exit` followed by a fresh connection restored service; the old master had been bound to the previous source address.
+- An Ansible run that opened 200 SSH sessions dropped from 4 minutes to 40 seconds after `ControlMaster auto` and `ControlPersist 5m` were added to the inventory ssh_args. The bottleneck was authentication, not the modules.
+- A laptop that slept left a stale control socket. The next morning every `git push` hung until the socket was removed. `ControlPersist` plus a short timeout, or a shell alias that checks the socket, would have avoided the ticket.

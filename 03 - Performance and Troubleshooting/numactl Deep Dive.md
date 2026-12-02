@@ -2,59 +2,73 @@
 
 ## Concept
 
-`numactl` controls and queries NUMA policy for a process: which nodes it may run on and which nodes it may allocate memory from. It is the userspace tool that turns a `numastat` measurement into a binding.
+`numactl` is the userspace tool that queries NUMA topology and launches a process with a specific CPU and memory binding policy. It reads the same `/sys/devices/system/node` data that the kernel uses and can force local allocation, interleave, or a strict preferred node.
 
-It can also show the topology (`-H`).
+It is the operational counterpart to [[NUMA and Memory Affinity]] and [[numastat Deep Dive]].
 
 ## Why it matters
 
-- Remote memory is slower. Binding a database or JVM to local memory removes a tax that looks like “the app is slow”.
-- Automatic balancing can migrate pages and create latency. Explicit policy is more predictable.
-- Containers and VMs often need an explicit policy because the scheduler does not know the application’s preference.
+- A multi-socket host with remote memory access pays a latency tax that looks like “the database is slow” until you bind it.
+- Automatic NUMA balancing can migrate pages under load and create jitter; an explicit `numactl` policy removes the surprise.
+- Containers and VMs frequently hide topology; `numactl -H` on the host is the ground truth.
+- Wrong binding (memory on node 1, CPUs on node 0) is worse than no binding.
 
 ## Mental Model
 
 ```
-numactl --membind=0 --cpunodebind=0 ./app
-  → process may only allocate on node 0
-  → process may only run on CPUs of node 0
+numactl -H          → topology, distances, free memory per node
+numactl --membind=0 --cpunodebind=0 -- command
+    → process and its children allocate only on node 0
+    → scheduled only on CPUs of node 0
+
+--interleave=all   → round-robin pages across nodes (sometimes better for large shared caches)
+--preferred=0      → prefer node 0, fall back if exhausted
+--localalloc       → allocate on the node of the CPU that faults the page
 ```
 
-`--interleave` spreads allocations. `--preferred` tries local first.
+Policy is inherited across fork/exec unless the child resets it. systemd can set the same policy with `NUMAPolicy=` and `NUMAMask=` without wrapping the binary.
 
 ## Key Commands
 
 ```bash
-# Topology
+# Topology first
 numactl -H
+numactl --hardware
+lscpu | grep -i numa
 
-# Run bound
-numactl --cpunodebind=0 --membind=0 postgres
+# Where does this process live?
+numastat -p $(pidof postgres)
+numactl -s <PID>          # show policy of a running process (if supported)
 
-# Show current policy of a running process
-numactl --show
-cat /proc/<PID>/numa_maps | head
+# Launch bound
+numactl --cpunodebind=0 --membind=0 postgres -D /var/lib/pgsql
+numactl --interleave=all java -jar app.jar
 
-# Interleave for a test
-numactl --interleave=all ./workload
+# systemd drop-in equivalent
+# [Service]
+# NUMAPolicy=bind
+# NUMAMask=0
 ```
 
-Systemd can do the same with `CPUAffinity=` and `NUMAPolicy=` / `NUMAMask=` in the unit.
+Confirm with `numastat -p` after start. A policy that is set but ignored (cgroup v2, container runtime) shows up immediately as remote pages.
 
 ## Common Failure Modes & Symptoms
 
 | Symptom | Likely cause | First checks |
 |---------|--------------|--------------|
-| No improvement after bind | Working set still remote or topology flat | `numastat -p`, `numactl -H` |
-| Process fails to start | Node does not exist or cgroup restricts | `numactl -H`, cgroup |
-| Latency spikes after enabling balancing | Automatic migration | `kernel.numa_balancing` |
-| Container ignores host bind | No topology manager | Kubernetes topology manager |
+| Remote memory still high after numactl | Policy not applied, or cgroup overrides | `numastat -p`, systemd `NUMAPolicy`, container topology |
+| Process OOM on one node while others have free RAM | Strict `--membind` and that node is full | `numactl -H`, `numastat -m` |
+| Latency worse after binding | Bound to the wrong node relative to the NIC or disk | topology, IRQ affinity, storage NUMA |
+| Works from shell, fails under systemd | Unit does not pass the wrapper or uses different policy | `systemctl cat`, `NUMAPolicy=` |
+| Cloud VM shows one node | Hypervisor presents flat topology | `numactl -H`; do not force multi-node policy |
 
 ## Investigation Tips
 
-- Measure with `numastat -p` before and after. A bind that does not change the remote fraction did not help.
-- Prefer systemd unit settings over wrapping the binary for long-running services.
-- On cloud VMs confirm the topology is real before you spend time on binding.
+- Always run `numactl -H` before any binding change. Distances and free memory per node decide whether binding is worth it.
+- Measure with `numastat -p` before and after. If remote drops and latency improves, keep the policy. If not, revert.
+- Prefer systemd `NUMAPolicy=` / `CPUAffinity=` for long-running services so the setting is visible in the unit file and survives package updates.
+- Interleave is sometimes better for large in-memory caches that are accessed evenly; bind is better for workloads with a clear hot node.
+- On Kubernetes, the topology manager and static CPU manager must be enabled before pod-level NUMA requests mean anything. `numactl` inside a pod only sees the cpuset it was given.
 
 ## Related Notes
 
@@ -67,5 +81,5 @@ Systemd can do the same with `CPUAffinity=` and `NUMAPolicy=` / `NUMAMask=` in t
 
 ## Personal Lessons Learned
 
-- Binding a JVM with `numactl --membind` removed a 15% throughput gap that had been blamed on the application code. numastat confirmed the pages were local afterwards.
-- A bind to a node that the cgroup did not allow caused the process to fail at start. Check the allowed CPUs first.
+- A Postgres instance on a two-socket box was 40 % remote. `numactl --membind=0 --cpunodebind=0` plus a matching systemd drop-in cut p99 latency in half. `numastat -p` was the before/after proof.
+- I once set `--membind=1` on a host where the NIC IRQs and the storage controller lived on node 0. The database got local memory and remote I/O. Topology first, then bind.

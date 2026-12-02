@@ -2,87 +2,80 @@
 
 ## Concept
 
-ECN lets routers mark packets (instead of dropping them) when a queue is building. The TCP receiver echoes the mark in the ACK; the sender treats it as a congestion signal and reduces its window. No packet is lost, so the cost of the signal is lower than a drop.
+ECN lets routers mark packets (instead of dropping them) when they experience congestion. Endpoints that negotiate ECN see the mark and reduce their send rate the same way they would after a loss, but without the retransmission.
 
-Linux enables ECN for outgoing connections by default on many distributions (`net.ipv4.tcp_ecn = 2` or `1`). Middleboxes that do not understand ECN can still drop or rewrite the bits.
+It is negotiated in the TCP handshake (ECE/CWR flags) and carried in the IP header (ECT/CE bits). Both ends and the path must support it.
 
 ## Why it matters
 
-- On shallow-buffered paths (cloud, Wi-Fi, small switches) ECN can keep throughput high while loss-based CUBIC collapses.
-- Broken middleboxes that clear or drop CE-marked packets produce mysterious “some sites are slow” or connection resets that only appear when ECN is on.
-- `ss -ti` shows `ecn` flags and `retrans` separately. A flow with ECN marks but no retransmits is reacting to marks, not to loss.
-- Disabling ECN system-wide is a blunt workaround. Prefer fixing the middlebox or scoping the sysctl.
+- On loss-based congestion control, ECN can reduce latency under load because the sender slows down before the queue overflows.
+- Middleboxes that clear or mishandle the ECN bits cause silent fallback to non-ECN or, worse, blackholes.
+- Some older firewalls and load balancers drop or reset ECN-negotiated flows. The symptom is “works with ECN off, fails with ECN on”.
+- You cannot assume the path supports ECN just because both hosts have it enabled.
 
 ## Mental Model
 
 ```
-queue building at router
-    → mark IP ECT/CE instead of drop (if ECN negotiated)
-    → receiver sets ECE in TCP header
-    → sender reduces cwnd (same as a loss signal for most algorithms)
+SYN with ECE+CWR
+    → if peer also supports ECN, connection is ECN-capable
+        → router sets CE bit on congestion
+            → receiver echoes ECE
+                → sender reduces cwnd and sets CWR
 
-Negotiation: SYN with ECE+CWR; peer must reply with ECE.
-If either side or a middlebox does not support it, fall back to loss-based.
+If any hop clears the bits or drops ECE/CWR, negotiation fails and the connection falls back.
 ```
 
-`tcp_ecn` values:
+Linux sysctls:
 
-| Value | Meaning |
-|-------|---------|
-| 0 | Disabled |
-| 1 | Enabled for incoming and outgoing |
-| 2 | Enabled for outgoing only (common default) |
+- `net.ipv4.tcp_ecn` — 0 off, 1 on for both, 2 server-only (default on many distros)
 
 ## Key Commands
 
 ```bash
+# Current setting
 sysctl net.ipv4.tcp_ecn
-# 2 is typical
 
-# Live flow
+# Per-connection (ss)
 ss -ti dst example.com
-# look for ecn, ece, cwr, retrans, cwnd
+# look for ecn, ece, cwr in the info line
 
-# Counters
-nstat -az | grep -i ecn
-# or
-cat /proc/net/netstat | tr ' ' '\n' | grep -i ecn
+# Packet capture
+tcpdump -ni eth0 'tcp[tcpflags] & (tcp-ece|tcp-cwr) != 0'
+# or IP ECN bits
+tcpdump -ni eth0 'ip[1] & 0x03 != 0'
 
-# Temporarily disable for testing
-sysctl -w net.ipv4.tcp_ecn=0
-# persist in /etc/sysctl.d/
+# Temporary test
+sysctl -w net.ipv4.tcp_ecn=0   # disable to test path
 ```
 
 ## Common Failure Modes & Symptoms
 
 | Symptom | Likely cause | First checks |
 |---------|--------------|--------------|
-| Some destinations slow only with ECN on | Middlebox drops CE or ECE | compare with `tcp_ecn=0`, tcpdump ECE/CE |
-| Connection resets on certain paths | Firewall or load balancer mishandles ECN | `tcpdump` flags, vendor notes |
-| Throughput fine, but `ss` shows frequent ECE | Path is marking; algorithm is reacting | expected; check if marks are excessive |
-| ECN “does nothing” | Peer or path does not negotiate | SYN/ACK flags in capture |
-| Only IPv6 or only certain apps affected | sysctl is IPv4; app sets its own | `tcp_ecn`, `ss -ti` per socket |
-| Cloud LB blackholes CE packets | Provider bug or feature flag | test with ECN off, open ticket |
+| Connections hang or reset only when ECN is on | Middlebox drops ECE/CWR or CE | `tcp_ecn=0` test, tcpdump on both ends |
+| ECN negotiated but no CE marks ever seen | Path has no ECN-capable routers, or marks are cleared | capture, `ss -ti` |
+| One direction works, the other does not | Asymmetric middlebox | capture both ways |
+| Latency unchanged after enabling ECN | Loss-based CC already reacting to drops, or no congestion | compare with and without under load |
+| Blackhole after enabling on a fleet | Corporate firewall or cloud LB | rollback `tcp_ecn`, open a path ticket |
 
 ## Investigation Tips
 
-- Capture both ends if possible. A CE mark on the forward path and an ECE on the return path is the normal signal. A CE that disappears is a middlebox.
-- `tcpdump -nn -i any 'tcp[tcpflags] & (tcp-ece|tcp-cwr) != 0'` is a quick filter for ECN signalling.
-- When a site is slow, try `tcp_ecn=0` on the client as a diagnostic, not as the permanent fix. If the problem vanishes, the path is the suspect.
-- BBR and CUBIC both react to ECN, but the degree differs by version. Check the kernel and the algorithm in `ss -ti`.
-- Do not assume ECN is end-to-end. Many enterprise firewalls still clear the bits or drop the packet.
-- After a kernel or sysctl change, existing connections keep the ECN state they negotiated. Test with a new connection.
+- The fastest test is `sysctl -w net.ipv4.tcp_ecn=0` on the client (or server) and retry. If the flow starts working, the path or the peer mishandles ECN.
+- Capture the handshake. ECE and CWR must appear in the SYN and SYN-ACK for negotiation to succeed. If they disappear mid-path, a middlebox is stripping them.
+- `ss -ti` shows whether the live connection negotiated ECN. “ecn” in the info line means yes.
+- Do not enable ECN globally on a production fleet without a canary. Some legacy equipment still blackholes it.
+- ECN is orthogonal to the congestion-control algorithm. BBR, CUBIC, and others can all use ECN signals when they are present.
 
 ## Related Notes
 
 - [[TCP Congestion Control]]
-- [[TCP IP Troubleshooting Model]]
-- [[ss Deep Dive]]
-- [[tcpdump Deep Dive]]
+- [[TCP Retransmission and Loss Detection]]
 - [[Path MTU Discovery and Blackholes]]
+- [[tcpdump Deep Dive]]
+- [[ss Deep Dive]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
 
-- A batch of cloud VMs suddenly had 20 % lower throughput to one SaaS API. `tcp_ecn=0` restored it. The provider’s load balancer was dropping CE-marked packets. We left ECN off only for that destination via a small setsockopt wrapper until the provider fixed it.
-- I once disabled ECN fleet-wide because one broken firewall made SSH slow. The better fix was a per-prefix exception; the rest of the internet benefited from the marks.
+- A new cloud load balancer dropped SYN packets that had ECE set. Clients with `tcp_ecn=1` could not connect; clients with it off could. The fix was a balancer firmware update; the workaround was `tcp_ecn=2` (server-only) until the upgrade.
+- Enabling ECN on a low-latency trading path reduced tail latency under burst because the sender slowed on CE marks instead of waiting for loss. The improvement only appeared once the switches actually marked; before that the sysctl was a no-op.
