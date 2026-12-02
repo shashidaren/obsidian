@@ -77,6 +77,7 @@ Auto-extend is possible via `dmeventd` and `thin_pool_autoextend_threshold` in l
 - Metadata can fill while data space remains. The failure mode is identical (I/O error). Check both columns.
 - On a database host, prefer thick LVs unless you have a tested auto-extend and paging on pool usage.
 - `lvs -a` shows the hidden pool data and metadata LVs. The ones without a name prefix are the ones that fill.
+- For consistent snapshots of a live filesystem, see [[Filesystem Freeze for Consistent Backups]] before you freeze and snap.
 
 ## Related Notes
 
@@ -84,6 +85,7 @@ Auto-extend is possible via `dmeventd` and `thin_pool_autoextend_threshold` in l
 - [[Disk Full Runbook]]
 - [[XFS Operations]]
 - [[ext4 Operations]]
+- [[Filesystem Freeze for Consistent Backups]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
