@@ -69,7 +69,7 @@ BBR v1 needs the `fq` qdisc (or equivalent pacing) to work as designed. Without 
 - Always capture `ss -ti` on the slow flow before changing the default. The algorithm and cwnd are in that output.
 - System-wide BBR is a fleet change. Test on one host with a specific service first (`setsockopt` or a unit that loads the module).
 - `fq` is not free. On a high-pps host it can increase CPU. Measure before and after.
-- Cloud load balancers and middleboxes can rewrite or drop ECN; do not assume the signal you send is the signal the peer sees.
+- Cloud load balancers and middleboxes can rewrite or drop ECN; do not assume the signal you send is the signal the peer sees. See [[ECN Explicit Congestion Notification]].
 - After a kernel upgrade the available algorithms can change. Re-check `tcp_available_congestion_control`.
 - Retransmits in `ss` are not automatically "the network". They can be the sender reacting to its own congestion control.
 
@@ -80,6 +80,7 @@ BBR v1 needs the `fq` qdisc (or equivalent pacing) to work as designed. Without 
 - [[tc and Traffic Control]]
 - [[Path MTU Discovery and Blackholes]]
 - [[TCP Memory and Socket Buffers]]
+- [[ECN Explicit Congestion Notification]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
