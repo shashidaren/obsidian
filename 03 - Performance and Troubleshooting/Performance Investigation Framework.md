@@ -113,6 +113,7 @@ journalctl -u <unit> -S -15m --no-pager
 - [[Softirqs and NAPI]]
 - [[irqbalance and Interrupt Affinity]]
 - [[TCP Fast Open and Delayed ACKs]]
+- [[Latency Analysis with latencytop]]
 
 ## Personal Lessons Learned
 

@@ -111,6 +111,7 @@ printf '%s %s\n' "$(date -Is)" "declared Sev-X: <one-line symptom>" \
 - [[High Availability]]
 - [[Disaster Recovery]]
 - [[On-Call Practices]]
+- [[Post-Incident Review]]
 
 ## Personal Lessons Learned
 

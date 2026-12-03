@@ -217,3 +217,7 @@ Browse the folders in the left explorer or use search.
 - [[ECN Explicit Congestion Notification]]
 - [[XFS Allocation Groups]]
 - [[systemd-cryptsetup]]
+- [[Latency Analysis with latencytop]]
+- [[Quota Operations Deep Dive]]
+- [[eBPF and XDP Basics]]
+- [[Post-Incident Review]]

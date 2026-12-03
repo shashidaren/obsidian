@@ -78,6 +78,7 @@ sudo funclatency-bpfcc -u vfs_read
 - [[strace Deep Dive]]
 - [[Performance Investigation Framework]]
 - [[Troubleshooting Methodology]]
+- [[eBPF and XDP Basics]]
 
 ## Personal Lessons Learned
 

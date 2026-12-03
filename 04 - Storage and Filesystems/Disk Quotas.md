@@ -88,6 +88,7 @@ edquota -t
 - [[ext4 Operations]]
 - [[Project Quotas and xfs_quota]]
 - [[Troubleshooting Methodology]]
+- [[Quota Operations Deep Dive]]
 
 ## Personal Lessons Learned
 
