@@ -77,6 +77,7 @@ Persistent login is normally handled by the iscsi service and the node records u
 - [[Disk I/O and Latency]]
 - [[Networking and DNS/Routing|Routing]]
 - [[Troubleshooting Methodology]]
+- [[iSCSI Initiator Deep Dive]]
 
 ## Personal Lessons Learned
 
