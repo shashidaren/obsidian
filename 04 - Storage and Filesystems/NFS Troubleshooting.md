@@ -115,6 +115,8 @@ server:/export  /data  nfs  rw,hard,noatime,_netdev  0  0
 - [[Troubleshooting Methodology]]
 - [[Samba and CIFS Operations]]
 - [[Kerberos Operations]]
+- [[NFSv4 idmap and Exports]]
+- [[Autofs and Automount]]
 
 ## Personal Lessons Learned
 

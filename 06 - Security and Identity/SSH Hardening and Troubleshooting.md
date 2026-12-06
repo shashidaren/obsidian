@@ -88,6 +88,7 @@ ls -ld ~/.ssh; ls -l ~/.ssh/authorized_keys
 - [[SSH Agent and Agent Forwarding]]
 - [[SSH ControlMaster and Multiplexing]]
 - [[SSH Key Lifecycle and Rotation]]
+- [[sshd_config Deep Dive]]
 
 ## Personal Lessons Learned
 

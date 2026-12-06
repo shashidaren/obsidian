@@ -128,6 +128,7 @@ Attributes in `lvs` (`lv_attr`) tell you state: `o` origin, `s` snapshot, `t` th
 - [[lsblk]]
 - [[Thin Provisioning and Snapshots]]
 - [[Troubleshooting Methodology]]
+- [[Online LVM Resize]]
 
 ## Personal Lessons Learned
 
