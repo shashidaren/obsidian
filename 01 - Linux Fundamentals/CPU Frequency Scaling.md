@@ -94,6 +94,7 @@ Persistent config is usually `/etc/default/cpupower` or a systemd unit / tuned p
 - [[NUMA and Memory Affinity]]
 - [[Troubleshooting Methodology]]
 - [[turbostat and Power]]
+- [[tuned and Power Profiles]]
 
 ## Personal Lessons Learned
 

@@ -229,3 +229,6 @@ Browse the folders in the left explorer or use search.
 - [[Autofs and Automount]]
 - [[Online LVM Resize]]
 - [[NFSv4 idmap and Exports]]
+- [[tuned and Power Profiles]]
+- [[Disk I/O and Latency]]
+- [[nice and ionice]]
