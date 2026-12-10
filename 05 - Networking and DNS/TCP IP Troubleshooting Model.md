@@ -99,6 +99,7 @@ Cloud path: repeat the same logic for security groups, network ACLs, and route t
 ## Related Notes
 
 - [[ss Deep Dive]]
+- [[TCP Keepalives and Socket Timeouts]]
 - [[DNS Resolution]]
 - [[ip Command Deep Dive]]
 - [[curl Deep Dive]]
