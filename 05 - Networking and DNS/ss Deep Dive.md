@@ -126,6 +126,7 @@ ss -tan | awk 'NR>1 {print $1}' | sort | uniq -c | sort -nr
 ## Related Notes
 
 - [[TCP IP Troubleshooting Model]]
+- [[TCP Keepalives and Socket Timeouts]]
 - [[File Descriptors]]
 - [[lsof Deep Dive]]
 - [[curl Deep Dive]]
