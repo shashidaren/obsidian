@@ -119,6 +119,7 @@ Then `systemctl daemon-reload` and restart the unit. Confirm with `/proc/<new-pi
 - [[lsof Deep Dive]]
 - [[ARP Cache Overflow and Neighbor Table]]
 - [[Troubleshooting Methodology]]
+- [[ulimit and pam_limits]]
 
 ## Personal Lessons Learned
 
