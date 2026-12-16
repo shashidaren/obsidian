@@ -90,6 +90,7 @@ ip netns exec test ping -c 2 10.0.0.1
 - [[nftables Deep Dive]]
 - [[Container Internals]]
 - [[Troubleshooting Methodology]]
+- [[Network Namespaces Deep Dive]]
 
 ## Personal Lessons Learned
 
