@@ -95,6 +95,7 @@ cat /proc/cmdline | tr ' ' '\n' | grep luks
 - [[Linux Boot Process]]
 - [[Backup Strategy]]
 - [[Troubleshooting Methodology]]
+- [[dm-integrity and Data Integrity]]
 
 ## Personal Lessons Learned
 
