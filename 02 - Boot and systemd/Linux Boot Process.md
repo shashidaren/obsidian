@@ -89,6 +89,7 @@ One-shot recovery from the GRUB menu (edit the linux line):
 - [[journalctl Deep Dive]]
 - [[Rescue and Emergency Targets]]
 - [[udev and Kernel Modules]]
+- [[systemd-boot]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
