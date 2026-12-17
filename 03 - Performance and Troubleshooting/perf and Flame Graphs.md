@@ -97,6 +97,7 @@ Java/Node/Python without symbols look like `Interpreter` or `[unknown]`. Use the
 - [[CPU Scheduling and Load Average]]
 - [[Processes and Threads]]
 - [[Performance Investigation Framework]]
+- [[Hardware Performance Counters]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
