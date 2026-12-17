@@ -89,6 +89,7 @@ mount -o degraded,rescue /dev/... /mnt
 - [[LVM Deep Dive]]
 - [[ext4 Operations]]
 - [[XFS Operations]]
+- [[btrfs Scrub and Balance]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
