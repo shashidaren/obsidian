@@ -100,7 +100,7 @@ Cache=yes
 - Compare three answers: `getent hosts`, `resolvectl query`, `dig @upstream`. The first mismatch is the layer that is wrong.
 - Use a trailing dot when you want to know if the name itself exists. Search domains hide NXDOMAIN.
 - If only private zones fail, look for a missing `~corp.example` on the interface that can reach the internal resolvers. A default public DNS link will answer NXDOMAIN and cache it.
-- Flush the cache after you fix upstreams. A negative cache TTL will keep the incident alive after the server is healthy.
+- Flush the cache after you fix upstreams. A negative cache TTL will keep the incident alive after the server is healthy. See [[DNS Negative Caching and TTL]].
 - DNSSEC `yes` on a lab resolver that does not sign is an outage. `allow-downgrade` is the usual server setting unless you know every upstream validates.
 - Do not `chattr +i` on `resolv.conf` to "stop cloud-init". Find which unit writes it (`systemd-resolved`, NetworkManager, cloud-init) and configure that unit.
 - Clock first if DNSSEC or DoT failures start at boot. See [[Time Sync and chrony]].
@@ -117,6 +117,7 @@ Cache=yes
 - [[cloud-init]]
 - [[Troubleshooting Methodology]]
 - [[DNS Stub Resolver and nsswitch]]
+- [[DNS Negative Caching and TTL]]
 
 ## Personal Lessons Learned
 
