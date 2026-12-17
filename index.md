@@ -244,3 +244,7 @@ Browse the folders in the left explorer or use search.
 - [[dm-integrity and Data Integrity]]
 - [[DNS Stub Resolver and nsswitch]]
 - [[Network Namespaces Deep Dive]]
+- [[Hardware Performance Counters]]
+- [[btrfs Scrub and Balance]]
+- [[DNS Negative Caching and TTL]]
+- [[systemd-boot]]
