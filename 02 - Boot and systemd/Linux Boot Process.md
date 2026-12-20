@@ -91,6 +91,8 @@ One-shot recovery from the GRUB menu (edit the linux line):
 - [[udev and Kernel Modules]]
 - [[systemd-boot]]
 - [[Troubleshooting Methodology]]
+- [[Secure Boot and mokutil]]
+- [[Serial Console and getty]]
 
 ## Personal Lessons Learned
 

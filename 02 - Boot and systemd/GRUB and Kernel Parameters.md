@@ -115,6 +115,8 @@ Common parameters worth knowing:
 - [[SELinux Deep Dive]]
 - [[Block Devices and Partitions]]
 - [[Troubleshooting Methodology]]
+- [[Secure Boot and mokutil]]
+- [[Serial Console and getty]]
 
 ## Personal Lessons Learned
 

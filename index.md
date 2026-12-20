@@ -248,3 +248,7 @@ Browse the folders in the left explorer or use search.
 - [[btrfs Scrub and Balance]]
 - [[DNS Negative Caching and TTL]]
 - [[systemd-boot]]
+- [[fwupd and Firmware Updates]]
+- [[Secure Boot and mokutil]]
+- [[Serial Console and getty]]
+- [[logrotate Deep Dive]]

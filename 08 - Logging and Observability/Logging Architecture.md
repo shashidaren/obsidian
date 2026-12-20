@@ -115,7 +115,7 @@ When central search is empty, run the smoke-test on the host and watch which hop
 
 - [[journalctl Deep Dive]]
 - [[journald and Persistent Storage]]
-- [[logrotate]]
+- [[logrotate Deep Dive]]
 - [[rsyslog Deep Dive]]
 - [[Alert Design]]
 - [[Metrics Logs and Traces]]

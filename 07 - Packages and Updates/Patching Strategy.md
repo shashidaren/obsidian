@@ -105,6 +105,7 @@ Verification is a *user path* (login, TLS probe, health check, replication), not
 - [[GRUB and Kernel Parameters]]
 - [[Incident Management]]
 - [[Troubleshooting Methodology]]
+- [[fwupd and Firmware Updates]]
 
 ## Personal Lessons Learned
 
