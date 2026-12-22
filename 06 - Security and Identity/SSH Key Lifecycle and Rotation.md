@@ -2,87 +2,77 @@
 
 ## Concept
 
-SSH public-key authentication relies on a private key that stays on the client (or in an agent/HSM) and a public key that is authorized on the server (`authorized_keys` or a certificate). Lifecycle covers generation, distribution, rotation, revocation, and the operational difference between raw keys and SSH certificates.
-
-Raw keys are simple but painful at scale. Certificates (signed by an SSH CA) let you set short lifetimes and avoid touching every `authorized_keys` file on rotation.
+SSH keys are long-lived credentials. A key that is never rotated, never scoped, and never revoked is a standing ticket into every host that trusts it. Lifecycle covers generation, distribution, authorized_keys hygiene, rotation without lockout, and revocation.
 
 ## Why it matters
 
-- A compromised private key is a permanent credential until every authorized copy is removed. Long-lived keys make that window large.
-- Lost or untracked keys become orphaned access after an employee leaves or a laptop is rebuilt.
-- Certificate-based SSH reduces the blast radius of a rotation and makes expiry automatic.
-- Agent forwarding and unlocked agents turn a single compromised workstation into access to every host the agent can reach.
+- A compromised laptop or CI runner with an unrestricted key is a fleet-wide incident.
+- Shared team keys make attribution and revocation impossible.
+- `authorized_keys` that grows forever eventually contains keys for people who left years ago.
+- Rotation done badly (remove old key before new key is tested) is a self-inflicted outage.
 
 ## Mental Model
 
 ```
-Client private key (or CA-signed cert)
-    → presented during SSH handshake
-    → server checks authorized_keys or TrustedUserCAKeys
-    → session established
-
-Rotation paths:
-  Raw keys: generate new key → update every authorized_keys → remove old
-  Certificates: issue short-lived cert from CA → old cert expires by itself
+generate (ed25519, comment = user@host, passphrase or cert)
+    → install to target authorized_keys (or sign with CA)
+    → test from a second session
+    → remove old key only after new key works
+    → revoke / remove from all authorized_keys and CA
 ```
 
-`ssh-agent` holds decrypted keys. `SSH_AUTH_SOCK` points at it. Forwarding (`-A` or `ForwardAgent`) exposes that agent to the remote host.
+Prefer certificates over raw keys when the fleet is large enough that `authorized_keys` management becomes the outage. See [[SSH Certificates and CA]].
 
 ## Key Commands
 
 ```bash
-# Generate an ed25519 key (preferred)
-ssh-keygen -t ed25519 -a 100 -f ~/.ssh/id_ed25519 -C "user@host-$(date +%Y%m%d)"
+# Generate a new key (do not reuse the old private key)
+ssh-keygen -t ed25519 -C "user@$(hostname)-$(date +%Y%m%d)" -f ~/.ssh/id_ed25519_new
 
-# Fingerprint and comment
-ssh-keygen -l -f ~/.ssh/id_ed25519.pub
+# Show fingerprints of installed keys
+ssh-keygen -l -f ~/.ssh/authorized_keys
+ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub
 
-# Test which key is offered
-ssh -v user@host 2>&1 | grep -E 'Offering|Authentications'
+# Test the new key without removing the old one
+ssh -i ~/.ssh/id_ed25519_new -o IdentitiesOnly=yes user@host
 
-# Agent
-ssh-add -l
-ssh-add -D          # clear agent (careful)
-echo $SSH_AUTH_SOCK
+# Find where a public key is trusted
+grep -l 'AAAAC3NzaC1lZDI1NTE5' /home/*/.ssh/authorized_keys /root/.ssh/authorized_keys 2>/dev/null
 
-# Certificates (if using an SSH CA)
-ssh-keygen -s ca_key -I user-2026-01 -n user -V +1d ~/.ssh/id_ed25519.pub
-# then the .pub-cert.pub is presented automatically
-
-# Server side
-grep -E '^(AuthorizedKeysFile|TrustedUserCAKeys|RevokedKeys)' /etc/ssh/sshd_config
+# Certificate path (preferred at scale)
+ssh-keygen -s ca_user -I user@example -n user,admin -V +52w id_ed25519.pub
 ```
 
 ## Common Failure Modes & Symptoms
 
 | Symptom | Likely cause | First checks |
 |---------|--------------|--------------|
-| “Permission denied (publickey)” after rotation | new key not in authorized_keys, or old key removed too early | server auth logs, `ssh -v` |
-| Key works from one host, fails from another | agent has the key on one machine only | `ssh-add -l`, `SSH_AUTH_SOCK` |
-| Certificate rejected | expired, wrong principals, or CA not trusted | cert `-V`, server `TrustedUserCAKeys` |
-| Access continues after “revocation” | raw key still in authorized_keys somewhere | grep the key fingerprint fleet-wide |
-| Agent forwarding surprises | `ForwardAgent yes` or `-A` used | ssh config, remote `SSH_AUTH_SOCK` |
+| Permission denied after rotation | new key not in authorized_keys, or old key already removed | second session, `ssh -vvv -i`, authorized_keys |
+| Key works on some hosts only | incomplete distribution | inventory of authorized_keys, Ansible/gitops |
+| Agent offers too many keys | MaxAuthTries on server | `IdentitiesOnly yes` + specific `-i` |
+| Certificate expired | validity window ended | `ssh-keygen -L -f id_ed25519-cert.pub` |
+| Host key changed warning | reinstall or MITM | compare fingerprints, update known_hosts deliberately |
+| CI job fails after key rotation | runner still has old private key | secrets store, pipeline cache |
 
 ## Investigation Tips
 
-- Prefer ed25519. Avoid RSA-1024 or DSA. If you must use RSA, 3072+ and modern algorithms only.
-- For raw keys, the rotation runbook must include a search for the old public key fingerprint on every host before you declare the old key dead.
-- Certificates with a 1-day or 8-hour lifetime make “forgot to rotate” a non-event. See [[SSH Certificates and CA]].
-- Never leave an unlocked agent on a shared or jump host. Use `ssh-add -c` (confirm) or hardware-backed keys (FIDO2) when the risk justifies it.
-- `authorized_keys` options (`from=`, `command=`, `restrict`) are part of the lifecycle. A key that can only run one command is less dangerous than a full shell key.
-- Log the key fingerprint that was accepted (`sshd` LogLevel VERBOSE or the right auth facility) so you can answer “which key was used?” after an incident.
+- Always test the new key from a second terminal or host before removing the old one.
+- `ssh -vvv` shows which key was offered and which was rejected.
+- For certificates, check both the cert validity and whether the CA is still in `TrustedUserCAKeys`.
+- Inventory `authorized_keys` regularly; keys without a matching active user or ticket are debt.
+- Passphrase-protected keys in an agent are fine; passphrase-protected keys in automation without ssh-agent or a hardware token become a locked box.
 
 ## Related Notes
 
-- [[SSH Hardening and Troubleshooting]]
+- [[sshd_config Deep Dive]]
 - [[SSH Certificates and CA]]
+- [[SSH Hardening and Troubleshooting]]
 - [[SSH Agent and Agent Forwarding]]
-- [[FIDO2 SSH Keys]]
-- [[sudoers Deep Dive]]
+- [[Users Groups and Permissions]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
 
-- An engineer left and we removed their key from the central jump host. They still had access to three application hosts where the key had been copied manually years earlier. A fleet-wide fingerprint search would have caught it.
-- We moved a tier to short-lived SSH certificates. The first week had a few “cert expired mid-session” complaints from long-running tools. Sessions that were already open stayed up; only new connections failed. Documenting that behavior reduced the tickets.
-- Agent forwarding was enabled by default in a shared `ssh_config`. A compromised laptop became access to every production host the user could reach. We turned forwarding off by default and required an explicit per-host exception.
+- The fastest lockout is “remove the old key from authorized_keys, then discover the new key was never installed on the bastion.” Second session or console is non-negotiable.
+- A shared “ops” key that had been copied to five laptops and two CI runners. Revocation required touching every authorized_keys file. Certificates would have been one CA change.
+- Host key rotation during a rebuild produced a wave of “REMOTE HOST IDENTIFICATION HAS CHANGED” tickets. Publish the new fingerprint in the change ticket before the rebuild.
