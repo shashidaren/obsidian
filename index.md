@@ -252,3 +252,6 @@ Browse the folders in the left explorer or use search.
 - [[Secure Boot and mokutil]]
 - [[Serial Console and getty]]
 - [[logrotate Deep Dive]]
+- [[Package Verification]]
+- [[Configuration Drift Detection]]
+- [[Incident Communication]]

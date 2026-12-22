@@ -73,6 +73,7 @@ ansible-inventory --graph
 - [[systemd Units]]
 - [[Patching Strategy]]
 - [[IaC Drift]]
+- [[Configuration Drift Detection]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
