@@ -79,7 +79,7 @@ Validation is not "I hit the homepage". Name the check: p99, error ratio, replic
 
 - After any incident, ask "what changed?" before "what should we restart?". Keep a searchable log: tickets, PR numbers, deploy annotations, package versions.
 - Correlate alert start with deploy and config timestamps. If clocks disagree, fix that second — see [[Metrics Logs and Traces]].
-- Practice the rollback in the change window rehearsal, not as creative writing.
+- Practice the rollback in the change window rehearsal, not as creative writing. See [[Rollback Checklist]].
 - Record the commands you actually ran. The next on-call will not have your shell history.
 - Distinguish "we followed the process" from "the change was safe". A completed form does not make a DROP TABLE recoverable.
 - If a standard change keeps failing its own validation, it is no longer standard. Demote it until the automation is honest.
@@ -96,6 +96,7 @@ Validation is not "I hit the homepage". Name the check: p99, error ratio, replic
 - [[Documentation and Runbooks]]
 - [[Alert Design]]
 - [[Troubleshooting Methodology]]
+- [[Rollback Checklist]]
 
 ## Personal Lessons Learned
 

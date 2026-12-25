@@ -4,7 +4,7 @@
 
 A Linux bridge is a virtual switch. Interfaces enslaved to it (`master br0`) forward frames at L2. The bridge has its own MAC, can have an IP, and participates in STP unless you turn it off.
 
-It is not a router. It does not look at IP addresses to forward. `br_netfilter` is the optional hook that lets iptables/nftables see bridged traffic.
+It is not a router. It does not look at IP addresses to forward. `br_netfilter` is the optional hook that lets iptables/nftables see bridged traffic. See [[br_netfilter]].
 
 ## Why it matters
 
@@ -73,7 +73,7 @@ bridge fdb show br br0
 
 - `bridge link` shows the operational state of each port (forwarding, disabled, etc.). A port that is not forwarding is the problem.
 - Turn STP off on a bridge that is not connected to another switch. The 30-second delay is not worth it for a host-local bridge.
-- `br_netfilter` is a frequent source of “it works until I enable the firewall”. Know whether it is on before you write rules.
+- `br_netfilter` is a frequent source of “it works until I enable the firewall”. Know whether it is on before you write rules. See [[br_netfilter]].
 - The FDB (`bridge fdb`) tells you which MAC the bridge has learned on which port. A missing entry means the bridge is flooding; a wrong port means a loop or a moved VM.
 - In libvirt or Docker, the bridge is managed by them. Manual `ip link` changes may be overwritten on restart. Change the tool’s config, then verify with `bridge link`.
 
@@ -85,6 +85,7 @@ bridge fdb show br br0
 - [[ip link Deep Dive]]
 - [[nftables Deep Dive]]
 - [[systemd-networkd]]
+- [[br_netfilter]]
 
 ## Personal Lessons Learned
 

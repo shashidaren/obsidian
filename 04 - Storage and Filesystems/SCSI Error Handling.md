@@ -36,7 +36,7 @@ Key knobs:
   queue_depth, nr_requests
 ```
 
-dmesg lines containing “SCSI error”, “abort”, “reset”, or “offline” are the primary signal.
+dmesg lines containing “SCSI error”, “abort”, “reset”, or “offline” are the primary signal. For the sense key decoding see [[SCSI Sense Keys]].
 
 ## Key Commands
 
@@ -79,7 +79,7 @@ echo 10 > /sys/block/sda/device/timeout
 - Always capture dmesg with timestamps around the stall. The SCSI mid-layer messages name the exact recovery step.
 - Lowering `timeout` makes failover faster but increases the chance of false failovers on a momentarily slow path. Test the value.
 - In multipath environments the path checker and `no_path_retry` matter more than the per-device timeout once the path is marked failed.
-- Medium errors are usually disk problems; transport resets are usually cable, HBA, switch, or target problems. Do not treat them the same.
+- Medium errors are usually disk problems; transport resets are usually cable, HBA, switch, or target problems. Do not treat them the same. Decode the sense key with [[SCSI Sense Keys]].
 - After a device is offlined, a rescan (`echo 1 > /sys/class/scsi_host/hostN/scan` or `rescan-scsi-bus.sh`) is often required before it reappears.
 - Correlate with `iostat` await and `%util`. A device that is 100 % util with high await and SCSI resets is the one to isolate.
 
@@ -91,6 +91,7 @@ echo 10 > /sys/block/sda/device/timeout
 - [[iSCSI Operations]]
 - [[I/O Schedulers and blk-mq]]
 - [[NVMe Operations]]
+- [[SCSI Sense Keys]]
 
 ## Personal Lessons Learned
 
