@@ -2,78 +2,98 @@
 
 ## Concept
 
-SMART (Self-Monitoring, Analysis and Reporting Technology) is the disk’s own health telemetry: reallocated sectors, pending sectors, temperature, CRC errors, and (on NVMe) percentage used and critical warnings. `smartctl` reads it; `smartd` watches it.
+SMART (Self-Monitoring, Analysis and Reporting Technology) is the disk’s own health log: reallocated sectors, pending sectors, temperature, power-on hours, and (on many drives) a predicted failure flag.
+
+`smartctl` (from smartmontools) reads it. It is not a replacement for monitoring I/O errors in `dmesg` or for filesystem checks, but it is the earliest signal that a drive is dying.
+
+NVMe has its own health log (`nvme smart-log` / `smartctl -d nvme`); the ideas are the same.
 
 ## Why it matters
 
-- A disk can pass `smartctl -H` and still be dying. The attribute table is what matters.
-- Pending or reallocated sectors on a RAID member are a countdown to a failed rebuild.
-- CRC errors are usually the cable, backplane, or HBA, not the media. Replacing the disk does not fix them.
-- Cloud and many virtual disks expose no useful SMART. Guest latency and the provider’s volume metrics are the signal there.
+- A drive can return successful reads while quietly reallocating sectors. By the time the filesystem reports errors, the spare pool is often already exhausted.
+- RAID and multipath hide single-drive degradation until a second failure or a rebuild.
+- Temperature and “command timeout” counters explain intermittent latency that application metrics call “random”.
+- Replacing a drive with rising reallocated or pending sectors during a maintenance window is cheaper than an emergency rebuild.
 
 ## Mental Model
 
 ```
-media error
-    → disk tries to remap
-        → Reallocated_Sector_Ct increases (success)
-        → Current_Pending_Sector increases (not yet remapped)
-            → next write may remap or fail
+drive firmware
+  → SMART attributes / NVMe health log
+      → smartctl / nvme-cli
+          → you (or a monitoring agent)
 
-interface error (CRC)
-    → path problem (cable, expander, HBA)
-    → not a reason to RMA the disk first
+Key attributes (spinning and many SSDs):
+  Reallocated_Sector_Ct   already remapped
+  Current_Pending_Sector  waiting to be remapped (or failed)
+  Offline_Uncorrectable   unreadable
+  Temperature_Celsius
+  Power_On_Hours / Power_Cycle_Count
+
+NVMe:
+  percentage used, available spare, media errors, critical warning
 ```
+
+A non-zero pending count that is climbing is more urgent than a stable reallocated count on an old drive.
 
 ## Key Commands
 
 ```bash
-smartctl -a /dev/sda
-smartctl -x /dev/sda          # includes logs
-smartctl -t long /dev/sda
-smartctl -H /dev/sda          # overall health (insufficient alone)
-nvme smart-log /dev/nvme0
-smartd -q show
-journalctl -u smartd -n 50
+# Identify and basic health
+sudo smartctl -i /dev/sda
+sudo smartctl -H /dev/sda          # overall PASSED/FAILED
+sudo smartctl -A /dev/sda          # attributes
+sudo smartctl -a /dev/sda | less
+
+# NVMe
+sudo smartctl -d nvme -a /dev/nvme0
+sudo nvme smart-log /dev/nvme0
+
+# Start a short or long test (long can take hours)
+sudo smartctl -t short /dev/sda
+sudo smartctl -t long /dev/sda
+sudo smartctl -l selftest /dev/sda
+
+# All drives (if smartd is running)
+sudo smartctl --scan
+systemctl status smartd
 ```
+
+`smartd` can email or log on attribute changes; many fleets instead scrape the attributes into their metrics system.
 
 ## Common Failure Modes & Symptoms
 
-| What you see | Likely meaning | First checks |
-|--------------|----------------|--------------|
-| Pending sector count > 0 | Unreadable sectors not yet remapped | `smartctl -a`; plan replacement; do not rebuild onto a suspect spare |
-| Reallocated count climbing | Media is failing; remap pool is being spent | Trend, not a single snapshot; replace |
-| PASSED but CRC errors rising | Cable, backplane, expander, or HBA | Reseat/replace path; do not RMA the disk first |
-| `smartctl` open failed | Device type wrong, RAID hiding disks, or permissions | `-d`, controller CLI, run as root |
-| NVMe `critical_warning` non-zero | Spare, temperature, reliability, or read-only flag | `nvme smart-log`; percentage used |
-| Latency spikes, SMART "fine" | Path, array, noisy neighbour, not media | [[Disk I/O and Latency]], multipath, controller |
-| Long test fails at a specific LBA | Localized media damage | Replace; fsck will not heal the disk |
-| Hardware RAID "optimal" | Virtual disk status, not member SMART | Vendor CLI plus `smartctl -d` |
+| Symptom | Likely cause | First checks |
+|---------|--------------|--------------|
+| SMART overall FAILED | Threshold exceeded | `-A`, which attribute |
+| Rising Reallocated or Pending | Media wear or damage | trend the counters; plan replacement |
+| Intermittent I/O errors in dmesg | Pending sectors or cable/HBA | SMART + `dmesg`, reseat if external |
+| High temperature | Airflow, or drive in a bad slot | `-A` temp, chassis |
+| `smartctl` open failed | USB bridge, hardware RAID, or NVMe needs `-d` | `--scan`, try `-d sat` or `-d nvme` |
+| RAID “degraded” but no SMART alert | Controller hides the drive | check the controller’s own tool |
+| Latency spikes, SMART looks fine | Not the disk (queue, filesystem, network) | iostat, [[Disk I/O and Latency]] |
+| Test aborted | Drive busy or unsupported | `-l selftest`, try when idle |
 
 ## Investigation Tips
 
-- Capture `smartctl -x` (or `nvme smart-log`) into the ticket before you pull the disk. The replacement will not have this history.
-- Compare serial from `smartctl -i` with the slot label. "Replace disk 3" without a serial is how the wrong drive gets pulled.
-- Pending sectors plus a degraded RAID is a restore-readiness problem. Confirm backups before the rebuild starts hammering the sick member.
-- CRC errors that reset after a cable reseat were never a disk failure. Write that down so the next person does not swap the same disk again.
-- SSD/NVMe: watch percentage used and available spare, not reallocated sectors alone. A drive can go read-only with spare exhausted.
-- Cloud ephemeral disks and many virtual disks have no meaningful SMART. Guest `await` and the provider volume metrics are the health signal there.
-- Do not run `badblocks` destructively on a disk you still need. SMART long test plus vendor tools are the usual path.
+- Trend the counters. A single reallocated sector on a five-year-old drive is different from 50 new ones this week.
+- Pending sectors that do not clear after a write (or a long test) are a replacement candidate.
+- On hardware RAID, `smartctl` often needs `-d megaraid,N` or similar. The controller’s management tool is the source of truth for “which physical drive”.
+- NVMe “percentage used” and “available spare” are the first two fields to read. Media errors > 0 deserve a ticket even if the drive still passes.
+- Do not run a long self-test on a drive that is already the only copy of important data and is showing errors. Replace first, test the old drive later if you must.
+- Correlate with `dmesg` (`I/O error`, `Sense Key`) and with filesystem errors. SMART can be clean while the HBA or cable is bad.
 
 ## Related Notes
-- [[Ceph Operational Basics]]
 
 - [[Block Devices and Partitions]]
-- [[RAID Concepts]]
-- [[mdadm Operations]]
-- [[Disk I/O and Latency]]
-- [[iostat Deep Dive]]
+- [[Disk Full Runbook]]
+- [[Filesystem Check and Repair]]
+- [[NVMe Operations]]
 - [[Device Mapper Multipath]]
-- [[Backup Strategy]]
+- [[Disk I/O and Latency]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
 
-- A controller tile stayed green while `Current_Pending_Sector` sat at 8 for a week. The rebuild then died on a URE. Pending sectors are now a page, not a footnote.
-- I swapped a disk for CRC errors twice. The third time the backplane slot was the fault. Interface errors mean the path until proven otherwise.
-- `smartctl -H` PASSED closed a ticket that `-a` would have kept open. Summary bits are for `smartd`. Humans read the attribute table.
+- A RAID-1 pair looked healthy to the controller. One drive had 200 pending sectors. The second drive failed during the rebuild of the first. We now alert on pending > 0 and replace before the controller marks the drive failed.
+- `smartctl` failed on a USB dock with “device open failed”. The same drive in a proper SATA bay showed a FAILED health status. The dock had been hiding the problem for weeks.

@@ -2,103 +2,96 @@
 
 ## Concept
 
-LUKS (Linux Unified Key Setup) is a header plus keyslots on a block device. `cryptsetup` unlocks a keyslot (passphrase, key file, or token) and creates a device-mapper target, usually `/dev/mapper/<name>`, which is what you mount or give to LVM. The ciphertext underneath is not a filesystem until that mapping exists.
+LUKS (Linux Unified Key Setup) is the standard on-disk format for full-disk encryption on Linux. `cryptsetup` creates a mapped device (`/dev/mapper/name`) that presents the decrypted block device; the filesystem lives on the mapper, not on the raw partition.
 
-The header is the keys. Lose the header and every keyslot, and the data is gone even if the disk is physically fine.
+Keys can be passphrases, key files, or tokens (TPM2, FIDO2 via systemd). The header stores the key slots; losing every slot means the data is gone.
+
+systemd integrates via `/etc/crypttab` and `systemd-cryptsetup@`. See [[systemd-cryptsetup]].
 
 ## Why it matters
 
-- Root-on-LUKS that is missing from the initramfs, or whose `rd.luks.uuid` does not match, stops boot at an emergency shell or a passphrase prompt nobody is watching.
-- `luksFormat` on the wrong device is immediate, intentional destruction. There is no recycle bin.
-- Header damage (partial overwrite, failed resize of the partition that holds the header) looks like "disk failed" and is not fixed by fsck.
-- Encrypted volumes add CPU and, if discard is mishandled, either leak free-space patterns or silently stop TRIM from working.
+- A missing or wrong key at boot turns into an emergency shell or a volume that never appears.
+- `discard`/`allow-discards` on SSDs is a performance and wear feature that also leaks some usage patterns; know why you enabled it.
+- Header backup is the only practical recovery if the header is overwritten. There is no “forgot password” flow.
+- Performance overhead is usually small on modern CPUs with AES-NI, but a missing AES-NI flag or a software-only cipher shows up as high system CPU on I/O.
 
 ## Mental Model
 
 ```
-Physical / partition / LV
-    └── LUKS header (magic, keyslots, UUID) + ciphertext payload
-            └── cryptsetup open
-                    └── /dev/mapper/name    ← this is the block device apps see
-                            └── filesystem or LVM PV
+raw device (partition or LV)
+  → LUKS header (key slots, cipher, UUID)
+      → cryptsetup open → /dev/mapper/name
+          → filesystem / LVM PV / …
 
-/etc/crypttab          unlock map for non-root (and some root setups)
-initramfs + rd.luks    unlock root before switch_root
+crypttab:
+  name  UUID=...  keyfile-or-none  options
+
+Root: usually unlocked in initramfs (rd.luks.uuid)
+Non-root: systemd-cryptsetup after switch_root
 ```
 
-LUKS2 (default on modern cryptsetup) supports more keyslots, tokens, and online reencrypt. LUKS1 is still common on older hosts. `luksDump` tells you which you have. Do not convert during an incident.
-
-Keyslots are independent. A backup passphrase in slot 1 is what saves you when the primary key file is lost. Empty slots are fine; zero slots that you can open are not.
+Key slots are independent. You can add a recovery key without re-encrypting.
 
 ## Key Commands
 
 ```bash
-# Identify before you touch anything
+# Status and header
+sudo cryptsetup status <name>
+sudo cryptsetup luksDump /dev/disk/by-uuid/<uuid>
 lsblk -f
-blkid | grep -i crypto
-cryptsetup luksDump /dev/sda2          # header, version, UUID, keyslots
-cryptsetup status cryptroot            # active mapping
 
-# Open / close (name is local; UUID is stable)
-cryptsetup open /dev/sda2 data
-cryptsetup open --key-file /root/data.key /dev/sda2 data
-cryptsetup close data
+# Open / close
+sudo cryptsetup open /dev/disk/by-uuid/<uuid> <name>
+sudo cryptsetup close <name>
 
-# Persistent non-root unlock
-# /etc/crypttab:  name  UUID=…  /path/to/key  luks,discard
-systemd-cryptsetup status
+# Add a key (recovery) — do this before you need it
+sudo cryptsetup luksAddKey /dev/disk/by-uuid/<uuid>
 
-# Header backup — do this before resize, reencrypt, or disk move
-cryptsetup luksHeaderBackup /dev/sda2 --header-backup-file /root/sda2.luksHeader
-cryptsetup luksHeaderRestore /dev/sda2 --header-backup-file /root/sda2.luksHeader
+# Backup header (store offline, encrypted)
+sudo cryptsetup luksHeaderBackup /dev/disk/by-uuid/<uuid> --header-backup-file header.img
 
-# Add a recovery slot (test it before you need it)
-cryptsetup luksAddKey /dev/sda2
+# crypttab
+cat /etc/crypttab
+systemctl status systemd-cryptsetup@<name>.service
 
-# Initramfs must contain cryptsetup for root-on-LUKS
-lsinitrd /boot/initramfs-$(uname -r).img | grep -E 'cryptsetup|dm-crypt'
-cat /proc/cmdline | tr ' ' '\n' | grep luks
+# Benchmark (shows whether AES-NI is in use)
+sudo cryptsetup benchmark
 ```
 
-`luksFormat` creates a new header and destroys access to old data. It is not a repair command. Require the UUID from `luksDump` in the change ticket before anyone types it.
+Typical crypttab options: `luks`, `discard` (or `allow-discards`), `nofail`, `x-systemd.device-timeout=...`.
 
 ## Common Failure Modes & Symptoms
 
-| What you see | Likely meaning | First checks |
-|--------------|----------------|--------------|
-| Boot drops to emergency, no passphrase prompt | cryptsetup or `rd.luks.uuid` missing from initramfs/cmdline | `lsinitrd`, `/proc/cmdline`, [[initramfs]] |
-| "Device already exists" on open | Stale mapping or name clash | `cryptsetup status`, `ls /dev/mapper` |
-| No key available / wrong passphrase | Slot mismatch, wrong key file, header damaged | `luksDump` slots; try the other slot |
-| Mount fails, mapper node missing | Unlocked name does not match fstab/crypttab | `findmnt`, crypttab, `lsblk` |
-| Works until reboot | crypttab or initramfs not updated | crypttab UUID, rebuild initramfs |
-| Resize "succeeded", volume will not open | Partition or header overwritten | Stop. Header backup or you are restoring |
-| TRIM never happens / discard ignored | `discard` not set, or SSD issue | crypttab option, `lsblk -D` |
-| Performance cliff after enabling LUKS | AES without AES-NI, or double encryption | `lscpu` flags, `cryptsetup status` cipher |
+| Symptom | Likely cause | First checks |
+|---------|--------------|--------------|
+| Boot hangs asking for passphrase | Key file missing, wrong UUID, or console required | crypttab, initramfs, journal |
+| Volume missing after boot | `nofail`, generator skip, or key file not yet available | `systemctl status systemd-cryptsetup@…` |
+| `Failed to activate` but manual open works | Ordering or permissions on key file | unit After/Requires, `ls -l` key |
+| High CPU on encrypted volume | No AES-NI, or wrong cipher | `cryptsetup benchmark`, `/proc/cpuinfo` flags |
+| SSD performance worse than expected | discard not enabled (or TRIM not passed) | crypttab options, `lsblk -D` |
+| Header damaged | Overwrite, bad sector | luksDump fails; restore from header backup |
+| “Wrong passphrase” after keyboard change | Layout (initramfs vs installed) | try both layouts; check initramfs keymap |
 
 ## Investigation Tips
 
-- `luksDump` and `lsblk -f` before any write. Confirm the LUKS UUID matches crypttab and the kernel cmdline.
-- Header backup belongs with the passphrase escrow, not only on the encrypted disk. A backup stored only inside the volume is useless when the header is the thing that broke.
-- Root unlock problems are initramfs problems. Rebuild and confirm `cryptsetup` is in the image before the maintenance window ends. See [[initramfs]].
-- `nofail` on a data crypttab entry can boot the host with the application volume absent. That is sometimes what you want, and sometimes how you fill the root filesystem by writing to an empty mountpoint.
-- Do not `luksFormat` to "fix" a mapping that will not open. That creates a new empty container.
-- Reencrypt and `luksConvertKey` are planned changes with a header backup and a tested second slot, not incident tools.
-- Cloud images that encrypt only the data volume still need the key available at boot (key file permissions, tang/clevis, or a person at the console). Document which.
+- `cryptsetup luksDump` and `lsblk -f` first. Confirm the UUID in crypttab matches the header.
+- Key files must be available at the moment the unit runs (mode 0400/0600, correct SELinux context, filesystem already mounted).
+- Root unlock problems are almost always initramfs / `rd.luks`. Non-root problems are crypttab + systemd-cryptsetup.
+- Take a header backup when you create the volume and again after you add a recovery key. Store it offline.
+- `discard` is safe on SSDs for wear; understand the modest metadata leak before you enable it on a high-security volume.
+- After any crypttab change, `daemon-reload` and preferably a test reboot in a maintenance window. The generator is correct more often than the options are.
 
 ## Related Notes
 
-- [[initramfs]]
-- [[Filesystems and Mounts]]
+- [[systemd-cryptsetup]]
 - [[Block Devices and Partitions]]
-- [[LVM Deep Dive]]
-- [[GRUB and Kernel Parameters]]
+- [[initramfs]]
 - [[Linux Boot Process]]
-- [[Backup Strategy]]
-- [[Troubleshooting Methodology]]
 - [[dm-integrity and Data Integrity]]
+- [[Troubleshooting Methodology]]
+- [[Filesystem Check and Repair]]
 
 ## Personal Lessons Learned
 
-- A partition grow moved the start sector and ate the LUKS header. The payload was intact and useless. Header backup is now a precondition for any resize of an encrypted disk, same as a snapshot is for an LV.
-- The passphrase prompt was fine in the lab and invisible on a serial-less cloud VM. Root-on-LUKS without a reachable console or a key file in initramfs is a lockout plan.
-- I have seen `luksFormat` typed against the device that `lsblk` had just reordered. Serial and `luksDump` UUID in the ticket, or the command does not get run.
+- We lost a test volume because the only key slot used a key file that lived on the encrypted volume itself. Obvious in hindsight; now every volume has a second slot with an offline recovery key and a header backup.
+- A “slow disk” ticket on an older VM was software AES. `cryptsetup benchmark` showed ~80 MB/s; the same cipher with AES-NI on the host was 2 GB/s. The fix was a CPU flag, not a faster disk.

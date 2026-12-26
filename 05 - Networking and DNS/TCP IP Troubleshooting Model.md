@@ -85,6 +85,7 @@ Cloud path: repeat the same logic for security groups, network ACLs, and route t
 | HTTP 502/504 via LB | App / upstream | Upstream not listening, health check fail |
 | Intermittent timeouts | Path / conntrack / MTU | Asymmetric route, NAT table full, blackhole MTU |
 | Works from host, fails from Pod | CNI / NetworkPolicy / DNS | See [[Services DNS and Ingress]] |
+| Link up but errors or flaps | Bond / VLAN / physical | [[Bonds Bridges VLANs and ethtool]] |
 
 ## Investigation Tips
 
@@ -95,6 +96,7 @@ Cloud path: repeat the same logic for security groups, network ACLs, and route t
 - Firewalls that DROP produce timeouts; REJECT often produces refused. The distinction is diagnostic.
 - Capture once when stuck: `tcpdump -ni <iface> host <ip> and port <port>` on both ends. SYN without SYN-ACK is a path/policy problem; handshake then RST is local to the target.
 - MTU/PMTUD problems look like "small things work, large requests hang". Test with `ping -M do -s 1400` or curl large payloads only after basic TCP works. See [[Path MTU Discovery and Blackholes]].
+- For bond, bridge, VLAN, or ethtool-level link problems, see [[Bonds Bridges VLANs and ethtool]].
 
 ## Related Notes
 
@@ -109,6 +111,7 @@ Cloud path: repeat the same logic for security groups, network ACLs, and route t
 - [[Path MTU Discovery and Blackholes]]
 - [[TCP Memory and Socket Buffers]]
 - [[TCP Retransmission and Loss Detection]]
+- [[Bonds Bridges VLANs and ethtool]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned

@@ -160,6 +160,7 @@ journalctl -u <service> -n 50 --no-pager
 - For containers: use log drivers with size limits or a proper logging stack.
 - Consider separate filesystems for `/var/log`, `/var/lib/docker`, and application data.
 - After recovery, write down what filled the volume. Capacity without a cause is a recurring page.
+- Recurring I/O errors or unexplained latency after a full event may indicate a failing drive; check [[SMART and Disk Health]].
 
 ---
 
@@ -169,6 +170,7 @@ journalctl -u <service> -n 50 --no-pager
 - [[Inodes]]
 - [[lsof Deep Dive]]
 - [[logrotate]]
+- [[SMART and Disk Health]]
 - [[Capacity Planning]]
 - [[Troubleshooting Methodology]]
 - [[Performance Investigation Framework]]

@@ -111,11 +111,13 @@ ss -s
 - `ss -antp` + application metrics (active connections, pool size) should roughly agree. When they do not, something is holding sockets in `CLOSE-WAIT` or `FIN-WAIT`.
 - Inotify watches have their own cap (`fs.inotify.max_user_watches`) and also consume FDs. IDEs and recursive file watchers are frequent offenders on jump boxes.
 - After a disk-full incident, always run `lsof +L1` before you start deleting “mystery” usage.
+- A short filtered `strace` can show the exact `open` or `accept` that returned `EMFILE`. See [[strace Deep Dive]].
 
 ## Related Notes
 
 - [[Processes and Threads]]
 - [[sysctl and Resource Limits]]
+- [[strace Deep Dive]]
 - [[lsof Deep Dive]]
 - [[ss Deep Dive]]
 - [[Connection Exhaustion]]

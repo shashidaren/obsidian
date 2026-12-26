@@ -100,12 +100,14 @@ grep NSpid /proc/<PID>/status
 - `kill -9` on a D-state task does nothing until the wait ends. You will sit there feeling powerful.
 - In systemd, prefer `systemctl status` / cgroup.scope membership over hunting orphans by name. Two `java` processes are not interchangeable.
 - `/proc/<pid>/oom_score_adj` and `NStgid` are how you explain “why did *that* task die”.
+- When the process is in an unexpected syscall, a short filtered [[strace Deep Dive]] is often faster than guessing from `wchan` alone.
 
 ## Related Notes
 
 - [[File Descriptors]]
 - [[CPU Scheduling and Load Average]]
 - [[Memory Management]]
+- [[strace Deep Dive]]
 - [[top Deep Dive]]
 - [[ps Deep Dive]]
 - [[pidstat Deep Dive]]

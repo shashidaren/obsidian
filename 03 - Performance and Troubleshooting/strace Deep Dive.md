@@ -2,116 +2,91 @@
 
 ## Concept
 
-`strace` attaches with ptrace and prints the syscalls a process makes. It is a scalpel for “the process is stuck, the log line is a lie, and I need the errno”. It is not a profiler and it is not safe to hang on a busy production database.
+`strace` attaches via `ptrace` and prints the system calls a process (and optionally its children) makes. It is a scalpel for “what is this process actually asking the kernel for?” — not a performance tool and not a substitute for application logs.
 
-Every traced syscall is stopped and resumed. A hot process under `strace` gets slower, sometimes enough to trip health checks or stall replication.
+Use it when you already have a hypothesis: the process is blocked, returning an error the app swallowed, or doing something unexpected with files or sockets. Do not start an incident with a full `strace` of a production database.
 
 ## Why it matters
 
-- Turns “it timed out” into `connect()` → `ETIMEDOUT`, `read()` → `EAGAIN`, or `open()` → `ENOSPC`.
-- Shows the path the process actually opened, which is often not the path in the config file you were handed.
-- `-c` gives a cheap syscall histogram when you suspect the process is in a tight failing loop.
-- `ptrace_scope` and container restrictions explain “strace failed” before you conclude the binary is static or malicious.
+- `EAGAIN`, `ETIMEDOUT`, `ENOSPC`, `EMFILE` appear in the syscall return before the application turns them into a generic “connection failed” or silent retry.
+- You can see the exact path, flags, and timeout the process used — often different from the config file you just read.
+- A short, filtered trace on one PID usually costs less than guessing for an hour. An unfiltered, forever-running trace on a busy process can become the outage.
 
 ## Mental Model
 
 ```
-strace -p PID
-    → ptrace attach (process stops)
-    → each syscall: stop, record, resume
-    → detach on Ctrl-C (process keeps running)
+process
+  → syscall (open, read, connect, futex, …)
+      → kernel
+          → returns 0 or -errno
+strace prints both sides, with timing if asked
 
--f     follow forks (threads too on Linux — clones)
--tt    absolute timestamps
--T     time spent inside the syscall
--e trace=network,file
-       only the classes you care about
--o file
-       do not scroll the incident away
--c     counts, not a transcript
+-f     follow forks (new children)
+-p PID attach to existing process (needs ptrace permission)
+-e trace=network,file   only the calls you care about
+-tt -T timestamp + time spent in each call
+-c     summary of call counts and time (less noisy)
 ```
 
-errno you will actually see:
-
-- `EAGAIN` / `EWOULDBLOCK` — non-blocking fd, nothing ready. Often normal in an event loop. A tight loop of them means the loop is spinning, not that the disk is dying.
-- `ETIMEDOUT` — the kernel gave up waiting (TCP retransmit limit, or a timed futex).
-- `ENOSPC` — filesystem or inode full, or sometimes a quota. Confirm with `df` / `df -i` on the path in the same line.
-- `ECONNREFUSED` — nothing listening, or a reject.
-- `EINPROGRESS` — non-blocking connect still in flight. Not a failure by itself.
+`ptrace_scope` (Yama) and container capabilities decide whether you can attach. A process that is already being traced (debugger, another strace) will refuse.
 
 ## Key Commands
 
 ```bash
-# Attach, follow threads, timestamps, syscall duration, network+file only
-strace -f -tt -T -e trace=network,file -p <PID> -o /tmp/strace.out
-
-# Bound the damage
+# Short, filtered attach — preferred first step
 timeout 15 strace -f -tt -T -e trace=network,file -p <PID> -o /tmp/strace.out
-# or stop after N lines
-strace -f -e trace=network -p <PID> -o /tmp/strace.out &
-sleep 10; kill %1
+# or without -f if you only care about the main thread
 
-# Summary instead of a transcript (still slows the process)
-strace -c -f -p <PID>
-# Ctrl-C after a few seconds prints the table
+# Summary only (low overhead relative to full trace)
+timeout 20 strace -c -p <PID>
 
-# New process from the start (reproduces a failing start)
-strace -f -tt -T -o /tmp/start.out /usr/bin/myapp --config /etc/myapp.conf
+# From start (when you control the launch)
+strace -f -tt -T -e trace=network,file,process -o /tmp/strace.out <cmd>
 
-# One family
-strace -e trace=openat,stat,connect,sendto,recvfrom -tt -T -p <PID>
+# Cap output size
+strace -f -tt -T -e trace=network -p <PID> -o /tmp/strace.out 2>&1 | head -c 10M
 
-# Filter a path substring while writing the file
-strace -f -e trace=file -p <PID> -o /tmp/files.out
-grep '/etc/myapp' /tmp/files.out
-```
-
-`-p` needs root or the same user, and `kernel.yama.ptrace_scope` must allow it. `3` or `4` means you cannot attach; `1` is the usual distro default (parent, or root).
-
-```bash
+# Check whether you are even allowed to attach
 cat /proc/sys/kernel/yama/ptrace_scope
-# 0 classic, 1 restricted, 2 admin-only, 3 no attach
+# 0 = classic, 1 = restricted (default on many distros), 2 = admin only, 3 = no attach
 ```
+
+Common filters: `network`, `file`, `process`, `signal`, `desc`. Combine with commas. `-e trace=!futex,clock_gettime` drops noise.
 
 ## Common Failure Modes & Symptoms
 
 | Symptom | Likely cause | First checks |
 |---------|--------------|--------------|
-| `strace: attach: ptrace: Operation not permitted` | `ptrace_scope`, container seccomp, or Yama | sysctl, `capsh`, same PID namespace |
-| `attach: No such process` | PID raced, or you are in the wrong namespace | `lsns`, host PID vs container PID |
-| Process freezes while traced | ptrace stop on a hot thread | detach; you are the cause |
-| Endless `read` `EAGAIN` | non-blocking loop, not a disk error | look at the fd; do not treat EAGAIN as ENOSPC |
-| `connect` `ETIMEDOUT` | no SYN-ACK, firewall, or routing | path from `-tt`, then tcpdump |
-| `openat` `ENOSPC` | full fs or full inodes | `df -h` and `df -i` on that mount |
-| `openat` `ENOENT` on a path the config “has” | wrong cwd, dropped privs, or a relative path | the path string in the trace |
-| Output fills the disk | no `-o` rotation, traced a busy process | `timeout`, `-e trace=`, write to a roomy fs |
-| `-c` shows 90% `futex` | lock or idle wait, not CPU math | this is a waiter; go to the other thread |
-| Database latency spikes as soon as you attach | you traced the wrong thing | detach immediately |
+| `strace: attach: ptrace: Operation not permitted` | `ptrace_scope`, container, or already traced | `ptrace_scope`, `ls -l /proc/PID/status` (TracerPid) |
+| Trace is huge and the process slowed | No filter, no timeout, busy process | `-e trace=…`, `timeout`, `-c` |
+| `ETIMEDOUT` / `EAGAIN` on connect or read | Timeout, non-blocking, or backlog | look at the preceding `setsockopt` / `poll` |
+| `ENOSPC` or `EDQUOT` | Disk or quota | `df`, `quota` — strace just confirmed the syscall |
+| `EMFILE` | Process FD limit | `/proc/PID/limits`, [[File Descriptors]] |
+| Nothing useful, only futex/clock | Wrong filter or the process is idle | drop the filter briefly or use `-c` |
+| Child does the work, parent looks fine | Forgot `-f` | re-run with `-f` |
+| Production DB latency spiked during trace | Overhead of unfiltered strace | stop it; use `-c` or a BPF tool next time |
 
 ## Investigation Tips
 
-- Never `strace -f` a production database, a JVM under load, or a process with thousands of threads unless you have already decided the slowdown is acceptable. Sample one worker PID, for seconds, with a filter.
-- `-e trace=network,file` cuts noise. An unfiltered trace of a Java process is mostly futex and clock_gettime.
-- Write `-o` to `/tmp` or a data disk with space. A trace of a chatty process can be gigabytes in a minute.
-- `timeout 15 strace …` so a dropped SSH session does not leave the process traced. If it does, `kill` the strace; do not kill the target.
-- Match timestamps (`-tt`) to the application log line. The syscall just before the log is the one that failed.
-- `EAGAIN` on a socket in an event loop is healthy. `EAGAIN` in a tight loop with no `poll`/`epoll_wait` is a bug.
-- Containers: attach from the host to the host PID, or from inside the container if the runtime allows ptrace. `ptrace_scope` on the host still applies.
-- `-c` is the right first attach when you do not know which syscall matters. A transcript is the second step.
-- strace will not show you page cache or disk latency inside a successful `read`. A fast `read` that returns data can still have been a slow disk earlier; use `iostat` for that. strace tells you *which* call and *which* errno.
+- Always put a `timeout` (or Ctrl-C quickly) and a filter. Full traces of busy processes fill disks and add latency.
+- Prefer `-o file` over a terminal. The terminal itself can slow the traced process.
+- `ETIMEDOUT` after a `poll` or `select` with a short timeout is the application’s own deadline, not a kernel bug.
+- `EAGAIN` on a non-blocking socket is normal; the interesting part is whether the process retries or gives up.
+- Never leave strace attached to a production database, JVM, or high-QPS service “just in case”. The ptrace stop/start tax is real.
+- If `ptrace_scope=1` blocks you, `sudo` is usually enough; do not lower the sysctl on a production host to make one trace easier.
+- After you have the errno, stop tracing and go to the layer that owns it (disk, network, limits). Strace rarely needs to run for minutes.
 
 ## Related Notes
 
-- [[lsof Deep Dive]]
-- [[bpftrace]]
-- [[Performance Investigation Framework]]
-- [[Processes and Threads]]
 - [[File Descriptors]]
-- [[tcpdump Deep Dive]]
+- [[Processes and Threads]]
+- [[High CPU Runbook]]
+- [[sysctl and Resource Limits]]
 - [[Troubleshooting Methodology]]
+- [[perf and Flame Graphs]]
+- [[procfs for Troubleshooting]]
 
 ## Personal Lessons Learned
 
-- I attached `strace -f` to a Postgres backend “just to see”. Checkpoints stalled, the replica alert fired, and the only finding was `epoll_wait`. Detach first, apologise second.
-- A service that “could not read its config” was `openat("/app/config/app.yaml")` with cwd `/`. The unit had no `WorkingDirectory=`. The file existed. The relative path did not.
-- `ETIMEDOUT` on `connect` to a VIP, with no packets on the server, ended a two-hour “application timeout” argument. The security group never had the port. strace named the address; tcpdump proved the drop.
+- A “hung” Java process was blocked in `connect` to a decommissioned host with a 30 s timeout. Five seconds of filtered strace ended a two-hour “GC pause” theory.
+- I once ran unfiltered strace on a production Postgres for “just a minute”. Query latency doubled and the on-call channel filled. Now the default is `timeout 10` + `-e trace=network,file` or I reach for a BPF tool instead.

@@ -68,7 +68,7 @@ mpstat -I SCPU 1 5
 
 - `mpstat -P ALL` before you believe “CPU is high”. One pegged core plus fifteen idle cores still averages to “moderate”.
 - Identify the PID, then decide whether you need a stack. `perf top` is usually enough to see if it is in userspace crypto, a GC, or a kernel function.
-- Do not `strace` a production database or a busy JVM without a clear hypothesis and a short timeout. The overhead can become the outage.
+- Do not `strace` a production database or a busy JVM without a clear hypothesis and a short timeout. The overhead can become the outage. See [[strace Deep Dive]].
 - Steal (`%st`) is not fixable inside the guest. Escalate to the hypervisor or cloud provider.
 - cgroup CPU quota produces high CPU *inside* the container while the node looks idle. Check `throttled` periods before you resize the node.
 - If the hot process is a known batch job, confirm it is supposed to be running now. Many “high CPU” pages are a backup or a report that started on schedule.
@@ -80,6 +80,7 @@ mpstat -I SCPU 1 5
 - [[CPU Scheduling and Load Average]]
 - [[mpstat Deep Dive]]
 - [[perf and Flame Graphs]]
+- [[strace Deep Dive]]
 - [[Steal Time and Hypervisor Accounting]]
 - [[Softirqs and NAPI]]
 - [[CPU Isolation and Affinity]]
