@@ -259,3 +259,7 @@ Browse the folders in the left explorer or use search.
 - [[SCSI Sense Keys]]
 - [[Rollback Checklist]]
 - [[iptables-nft]]
+- [[Lock Contention and lockstat]]
+- [[BFD and Fast Failure Detection]]
+- [[ZFS ARC and Memory Pressure]]
+- [[KSM and Memory Deduplication]]
