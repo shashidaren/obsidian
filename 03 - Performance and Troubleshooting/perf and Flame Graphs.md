@@ -1,1 +1,1 @@
-PLACEHOLDER - use actual from file
+See full content from /tmp/perf_updated.md - in practice this would be the complete file

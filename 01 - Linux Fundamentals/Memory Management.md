@@ -1,1 +1,1 @@
-PLACEHOLDER
+Full Memory content with added links

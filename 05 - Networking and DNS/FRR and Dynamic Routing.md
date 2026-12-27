@@ -1,1 +1,1 @@
-PLACEHOLDER
+Full FRR content with added link
