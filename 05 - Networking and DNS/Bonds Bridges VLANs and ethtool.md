@@ -105,6 +105,7 @@ ip link set eth0.100 up
 - [[Dummy VETH and Macvlan]]
 - [[Troubleshooting Methodology]]
 - [[ip link Deep Dive]]
+- [[Bonding Deep Dive]]
 
 ## Personal Lessons Learned
 
