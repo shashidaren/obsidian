@@ -84,6 +84,7 @@ Common filters: `network`, `file`, `process`, `signal`, `desc`. Combine with com
 - [[sysctl and Resource Limits]]
 - [[Troubleshooting Methodology]]
 - [[perf and Flame Graphs]]
+- [[perf Deep Dive]]
 - [[procfs for Troubleshooting]]
 
 ## Personal Lessons Learned
