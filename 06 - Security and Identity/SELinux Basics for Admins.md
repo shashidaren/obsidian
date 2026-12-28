@@ -96,6 +96,7 @@ A local policy module from `audit2allow` is acceptable for a one-off that the pa
 - [[systemd Units]]
 - [[Auditd Deep Dive]]
 - [[Troubleshooting Methodology]]
+- [[SELinux Troubleshooting]]
 
 ## Personal Lessons Learned
 
