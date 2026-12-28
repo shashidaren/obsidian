@@ -263,3 +263,7 @@ Browse the folders in the left explorer or use search.
 - [[BFD and Fast Failure Detection]]
 - [[ZFS ARC and Memory Pressure]]
 - [[KSM and Memory Deduplication]]
+- [[perf Deep Dive]]
+- [[Bonding Deep Dive]]
+- [[SELinux Troubleshooting]]
+- [[LVM Operations]]
