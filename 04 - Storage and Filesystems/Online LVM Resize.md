@@ -85,6 +85,7 @@ lvs -o lv_name,lv_size,vg_name
 ## Related Notes
 
 - [[LVM Deep Dive]]
+- [[LVM Operations]]
 - [[XFS Operations]]
 - [[ext4 Operations]]
 - [[Disk Full Runbook]]
