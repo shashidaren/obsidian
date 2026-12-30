@@ -105,6 +105,7 @@ journalctl -u <unit> -S -15m --no-pager
 - [[Disk Full Runbook]]
 - [[CPU Scheduling and Load Average]]
 - [[Memory Management]]
+- [[perf and Flame Graphs]]
 - [[top Deep Dive]]
 - [[vmstat Deep Dive]]
 - [[iostat Deep Dive]]
