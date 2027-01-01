@@ -136,6 +136,7 @@ Permanent mode lives in `/etc/selinux/config` (`SELINUX=enforcing`). Editing tha
 - [[Users Groups and Permissions]]
 - [[Pod Troubleshooting]]
 - [[Web Server Troubleshooting]]
+- [[SELinux Custom Modules and Booleans]]
 - [[Troubleshooting Methodology]]
 
 ## Personal Lessons Learned
