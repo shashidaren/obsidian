@@ -107,6 +107,7 @@ Tune `SystemMaxUse` to the host, not to a blog post. A 20G `/var` and `SystemMax
 - [[journalctl Command Reference]]
 - [[Logging Architecture]]
 - [[journald Rate Limiting]]
+- [[journald Forwarding to rsyslog]]
 - [[logrotate]]
 - [[rsyslog]]
 - [[Disk Full Runbook]]
