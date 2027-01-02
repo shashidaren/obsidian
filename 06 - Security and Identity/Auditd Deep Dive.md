@@ -82,7 +82,7 @@ ls -lh /var/log/audit/
 
 ## Related Notes
 - [[AIDE and Integrity Checking]]
-
+- [[auditd Practical Patterns]]
 - [[Auditing]]
 - [[SELinux Deep Dive]]
 - [[AppArmor]]

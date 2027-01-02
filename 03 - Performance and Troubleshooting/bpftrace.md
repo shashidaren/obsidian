@@ -47,7 +47,7 @@ bpftrace -e 'tracepoint:block:block_rq_complete { @us = hist(args->nr_sector * 5
 
 ## Related Notes
 - [[bcc and eBPF Tools]]
-
+- [[bpftrace Practical Patterns]]
 - [[eBPF Deep Dive]]
 - [[strace Deep Dive]]
 - [[perf and Flame Graphs]]

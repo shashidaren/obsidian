@@ -82,6 +82,7 @@ Auto-extend is possible via `dmeventd` and `thin_pool_autoextend_threshold` in l
 ## Related Notes
 
 - [[LVM Deep Dive]]
+- [[LVM Thin Provisioning Operations]]
 - [[Disk Full Runbook]]
 - [[XFS Operations]]
 - [[ext4 Operations]]

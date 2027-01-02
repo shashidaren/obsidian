@@ -103,6 +103,7 @@ table inet filter {
 - [[Firewall and NAT]]
 - [[firewalld Deep Dive]]
 - [[nftables Sets and Verdict Maps]]
+- [[nftables Practical Patterns]]
 - [[tcpdump Deep Dive]]
 - [[ss Deep Dive]]
 - [[Routing]]
