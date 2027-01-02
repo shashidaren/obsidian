@@ -271,3 +271,7 @@ Browse the folders in the left explorer or use search.
 - [[nftables Sets and Verdict Maps]]
 - [[SELinux Custom Modules and Booleans]]
 - [[journald Forwarding to rsyslog]]
+- [[bpftrace Practical Patterns]]
+- [[nftables Practical Patterns]]
+- [[auditd Practical Patterns]]
+- [[LVM Thin Provisioning Operations]]
